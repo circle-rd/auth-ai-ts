@@ -16,7 +16,24 @@ export const organizationSchema = z.looseObject({
   logo: z.string().nullish(),
   role: z.string(),
   team: z.boolean(),
+  public: z.boolean(),
   createdAt: isoDateTime,
+});
+
+export const teamSchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  slug: z.string(),
+  logo: z.string().nullish(),
+  public: z.boolean(),
+  member: z.boolean(),
+  role: z.enum(["owner", "admin", "member"]).nullable(),
+  createdAt: isoDateTime,
+});
+
+const teamsResponseSchema = z.object({
+  teams: z.array(teamSchema),
+  total: z.number().int().nonnegative(),
 });
 
 export const invitationTokenSchema = z.object({
@@ -39,8 +56,20 @@ const createInputSchema = z
   .object({
     name: z.string().trim().min(1).max(100),
     logo: httpsLogoSchema.optional(),
+    public: z.boolean().optional(),
   })
   .strict();
+
+const listTeamsOptionsSchema = z
+  .object({
+    query: z.string().trim().min(1).max(100).optional(),
+    member: z.boolean().optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+    offset: z.number().int().min(0).optional(),
+  })
+  .strict();
+
+const updateTeamInputSchema = z.object({ public: z.boolean() }).strict();
 
 const listOptionsSchema = z
   .object({
@@ -62,6 +91,7 @@ const identifierSchema = z
   .regex(/^[A-Za-z0-9_-]{1,128}$/, { message: "must be an organization id" });
 
 export type Organization = z.infer<typeof organizationSchema>;
+export type Team = z.infer<typeof teamSchema>;
 export type InvitationToken = z.infer<typeof invitationTokenSchema>;
 
 export interface CreateOrganizationInput {
@@ -69,11 +99,34 @@ export interface CreateOrganizationInput {
   readonly name: string;
   /** Public logo, HTTPS only. */
   readonly logo?: string;
+  /** Makes the team discoverable and auto-joinable. */
+  readonly public?: boolean;
 }
 
 export interface ListOrganizationsOptions {
   /** Only teams (`true`), only companies (`false`), or both when omitted. */
   readonly team?: boolean;
+}
+
+export interface ListTeamsOptions {
+  /** Case-insensitive match on the name and slug. */
+  readonly query?: string;
+  /** `false` keeps only public teams the caller has not joined; `true` only memberships. */
+  readonly member?: boolean;
+  /** 1 to 100. Server default: 20. */
+  readonly limit?: number;
+  /** Server default: 0. */
+  readonly offset?: number;
+}
+
+export interface ListTeamsResult {
+  readonly teams: Team[];
+  readonly total: number;
+}
+
+export interface UpdateTeamInput {
+  /** Makes the team discoverable and auto-joinable. */
+  readonly public: boolean;
 }
 
 function identifier(value: string, what: string): string {
@@ -115,6 +168,62 @@ export class OrganizationsClient {
   }
 
   /**
+   * Teams visible to the caller: every public team plus every private team the
+   * caller belongs to. Teams joined by the caller carry `member: true`.
+   */
+  async listTeams(options: ListTeamsOptions = {}): Promise<ListTeamsResult> {
+    const { query, member, limit, offset } = parseInput(
+      "list options",
+      listTeamsOptionsSchema,
+      options,
+    );
+    const params: Record<string, string> = {};
+    if (query !== undefined) params["query"] = query;
+    if (member !== undefined) params["member"] = String(member);
+    if (limit !== undefined) params["limit"] = String(limit);
+    if (offset !== undefined) params["offset"] = String(offset);
+    return this.#http.request({
+      method: "GET",
+      path: `${ORGANIZATIONS_PATH}/discover`,
+      scope: SCOPE_KEY,
+      query: params,
+      schema: teamsResponseSchema,
+    });
+  }
+
+  /**
+   * Changes the visibility of a team. Only its owner may call this through the
+   * user-facing API; auth-service administrators use the admin dashboard.
+   */
+  async update(
+    organizationId: string,
+    input: UpdateTeamInput,
+  ): Promise<Organization> {
+    const id = identifier(organizationId, "organization id");
+    const data = parseInput("team", updateTeamInputSchema, input);
+    const { organization } = await this.#http.request({
+      method: "PATCH",
+      path: organizationPath(id),
+      scope: SCOPE_KEY,
+      body: data,
+      schema: organizationResponseSchema,
+    });
+    return organization;
+  }
+
+  /** Joins a public team directly, as a plain member. */
+  async joinPublic(organizationId: string): Promise<Organization> {
+    const id = identifier(organizationId, "organization id");
+    const { organization } = await this.#http.request({
+      method: "POST",
+      path: `${organizationPath(id)}/join`,
+      scope: SCOPE_KEY,
+      schema: organizationResponseSchema,
+    });
+    return organization;
+  }
+
+  /**
    * Creates a team owned by the user. The slug is derived by auth-service, so
    * two teams with the same name never collide and company slugs stay opaque.
    */
@@ -122,6 +231,7 @@ export class OrganizationsClient {
     const data = parseInput("organization", createInputSchema, input);
     const body: Record<string, unknown> = { name: data.name };
     if (data.logo !== undefined) body["logo"] = data.logo;
+    if (data.public !== undefined) body["public"] = data.public;
     const { organization } = await this.#http.request({
       method: "POST",
       path: ORGANIZATIONS_PATH,

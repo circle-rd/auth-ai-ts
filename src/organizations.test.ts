@@ -20,6 +20,18 @@ const ORGANIZATION = {
   logo: null,
   role: "owner",
   team: true,
+  public: false,
+  createdAt: CREATED,
+} as const;
+
+const TEAM = {
+  id: ORGANIZATION_ID,
+  name: "Acme Lab",
+  slug: "acme-lab-1a2b3c",
+  logo: null,
+  public: true,
+  member: false,
+  role: null,
   createdAt: CREATED,
 } as const;
 
@@ -98,6 +110,102 @@ describe("user.organizations.listOrganizations", () => {
   });
 });
 
+describe("user.organizations.listTeams", () => {
+  it("returns the discoverable teams with the caller's pagination", async () => {
+    idp.apiHandler = () => jsonResponse({ teams: [TEAM], total: 1 });
+    const result = await ai.forUser("u").organizations.listTeams({
+      query: "acme",
+      member: false,
+      limit: 10,
+      offset: 20,
+    });
+    expect(result.total).toBe(1);
+    expect(result.teams[0]).toMatchObject({
+      id: ORGANIZATION_ID,
+      public: true,
+      member: false,
+      role: null,
+    });
+    const request = lastApiRequest();
+    expect(request.method).toBe("GET");
+    expect(request.url.pathname).toBe("/api/user/organizations/discover");
+    expect(request.url.searchParams.get("query")).toBe("acme");
+    expect(request.url.searchParams.get("member")).toBe("false");
+    expect(request.url.searchParams.get("limit")).toBe("10");
+    expect(request.url.searchParams.get("offset")).toBe("20");
+    expect(request.headers.get("authorization")).toBe("Bearer user-token");
+  });
+
+  it("sends no query string without options", async () => {
+    idp.apiHandler = () => jsonResponse({ teams: [], total: 0 });
+    await ai.forUser("u").organizations.listTeams();
+    expect(lastApiRequest().url.search).toBe("");
+  });
+
+  it("rejects an unknown option before any request", async () => {
+    const err = await rejection(
+      ai.forUser("u").organizations.listTeams({ team: true } as never),
+    );
+    expect(err.code).toBe("CFG_001");
+    expect(idp.requests).toHaveLength(0);
+  });
+});
+
+describe("user.organizations.update", () => {
+  it("changes the visibility through a strict body", async () => {
+    idp.apiHandler = () =>
+      jsonResponse({ organization: { ...ORGANIZATION, public: true } });
+    const organization = await ai
+      .forUser("u")
+      .organizations.update(ORGANIZATION_ID, { public: true });
+    expect(organization.public).toBe(true);
+    const request = lastApiRequest();
+    expect(request.method).toBe("PATCH");
+    expect(request.url.pathname).toBe(
+      `/api/user/organizations/${ORGANIZATION_ID}`,
+    );
+    expect(JSON.parse(request.body ?? "{}")).toEqual({ public: true });
+  });
+
+  it("rejects another field before any request", async () => {
+    await expect(
+      rejection(
+        ai
+          .forUser("u")
+          .organizations.update(ORGANIZATION_ID, { name: "x" } as never),
+      ),
+    ).resolves.toMatchObject({ code: "CFG_001" });
+    expect(idp.requests).toHaveLength(0);
+  });
+});
+
+describe("user.organizations.joinPublic", () => {
+  it("joins a public team by id", async () => {
+    idp.apiHandler = () =>
+      jsonResponse(
+        { organization: { ...ORGANIZATION, role: "member", public: true } },
+        201,
+      );
+    const organization = await ai
+      .forUser("u")
+      .organizations.joinPublic(ORGANIZATION_ID);
+    expect(organization.role).toBe("member");
+    const request = lastApiRequest();
+    expect(request.method).toBe("POST");
+    expect(request.url.pathname).toBe(
+      `/api/user/organizations/${ORGANIZATION_ID}/join`,
+    );
+  });
+
+  it("rejects an id that is not a single path segment", async () => {
+    const err = await rejection(
+      ai.forUser("u").organizations.joinPublic("../admin"),
+    );
+    expect(err.code).toBe("CFG_001");
+    expect(idp.requests).toHaveLength(0);
+  });
+});
+
 describe("user.organizations.create", () => {
   it("creates a team without a slug", async () => {
     idp.apiHandler = () => jsonResponse({ organization: ORGANIZATION }, 201);
@@ -112,6 +220,19 @@ describe("user.organizations.create", () => {
     expect(JSON.parse(request.body ?? "{}")).toEqual({
       name: "Acme Lab",
       logo: "https://cdn.example.com/logo.png",
+    });
+  });
+
+  it("creates a public team when asked", async () => {
+    idp.apiHandler = () =>
+      jsonResponse({ organization: { ...ORGANIZATION, public: true } }, 201);
+    const organization = await ai
+      .forUser("u")
+      .organizations.create({ name: "Acme", public: true });
+    expect(organization.public).toBe(true);
+    expect(JSON.parse(lastApiRequest().body ?? "{}")).toEqual({
+      name: "Acme",
+      public: true,
     });
   });
 

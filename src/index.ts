@@ -84,12 +84,17 @@ export {
   OrganizationsClient,
   invitationTokenSchema,
   organizationSchema,
+  teamSchema,
 } from "./organizations.js";
 export type {
   CreateOrganizationInput,
   InvitationToken,
   ListOrganizationsOptions,
+  ListTeamsOptions,
+  ListTeamsResult,
   Organization,
+  Team,
+  UpdateTeamInput,
 } from "./organizations.js";
 export {
   ResourceSharingClient,
