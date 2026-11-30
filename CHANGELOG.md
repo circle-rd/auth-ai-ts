@@ -12,6 +12,24 @@ Sections, when present, appear in this order: `Added`, `Changed`, `Removed`,
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-30
+
+### Added
+
+- `OrganizationsClient.listTeams({ query, member, limit, offset })` lists the teams visible
+  to the caller (public teams plus the caller's private teams) through
+  `GET /api/user/organizations/discover`; `member: false` keeps only public teams the caller
+  has not joined.
+- `OrganizationsClient.update(organizationId, { public })` changes a team's visibility and
+  `OrganizationsClient.joinPublic(organizationId)` joins a public team directly.
+- `create({ name, logo, public })` can create a public team.
+- New `teamSchema` and `Team` model with `public`, `member` and a nullable `role`.
+
+### Changed
+
+- The `Organization` model now requires `team` and `public`; an auth-service answer without
+  them is rejected.
+
 ## [0.6.0] - 2026-11-25
 
 Aligns the resource-sharing clients with application-scoped resources in auth-service: an
@@ -288,7 +306,8 @@ First release.
 - `__Host-` cookies, same-origin redirect targets, refused cross-site logout, URLs built
   on the registered origin, Fastify >= 5.12.6 required.
 
-[Unreleased]: https://github.com/circle-rd/auth-ai-ts/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/circle-rd/auth-ai-ts/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/circle-rd/auth-ai-ts/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/circle-rd/auth-ai-ts/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/circle-rd/auth-ai-ts/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/circle-rd/auth-ai-ts/compare/v0.3.0...v0.4.0
