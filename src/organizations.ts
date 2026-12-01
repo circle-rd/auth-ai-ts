@@ -270,6 +270,20 @@ export class OrganizationsClient {
   }
 
   /**
+   * Deletes a team and every grant naming it. A platform administrator,
+   * superadmin or the team owner may call it; companies stay an admin decision.
+   */
+  async delete(organizationId: string): Promise<void> {
+    const id = identifier(organizationId, "organization id");
+    await this.#http.request({
+      method: "DELETE",
+      path: organizationPath(id),
+      scope: SCOPE_KEY,
+      schema: z.void(),
+    });
+  }
+
+  /**
    * Issues the team's invitation token, valid seven days with unlimited uses
    * until expiry or revocation. A new token revokes the previous one, and the
    * plaintext is returned once: store it only for as long as you display it.
