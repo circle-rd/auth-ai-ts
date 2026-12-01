@@ -325,6 +325,29 @@ describe("user.organizations.leave", () => {
   );
 });
 
+describe("user.organizations.delete", () => {
+  it("deletes a team", async () => {
+    idp.apiHandler = () => new Response(null, { status: 204 });
+    await expect(
+      ai.forUser("u").organizations.delete(ORGANIZATION_ID),
+    ).resolves.toBeUndefined();
+    const request = lastApiRequest();
+    expect(request.method).toBe("DELETE");
+    expect(request.url.pathname).toBe(
+      `/api/user/organizations/${ORGANIZATION_ID}`,
+    );
+  });
+
+  it.each(["  ", ".", "..", "a/b", "\ud800"])(
+    "rejects the id %j before any request",
+    async (id) => {
+      const err = await rejection(ai.forUser("u").organizations.delete(id));
+      expect(err.code).toBe("CFG_001");
+      expect(idp.requests).toHaveLength(0);
+    },
+  );
+});
+
 describe("user.organizations.createInvitationToken", () => {
   it("issues a token with its expiry", async () => {
     idp.apiHandler = () =>

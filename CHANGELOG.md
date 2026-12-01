@@ -12,6 +12,12 @@ Sections, when present, appear in this order: `Added`, `Changed`, `Removed`,
 
 ## [Unreleased]
 
+### Added
+
+- `OrganizationsClient.delete(organizationId)` deletes a team and every grant naming it.
+  A platform administrator, a superadmin or the team owner may call it; companies remain an
+  auth-service admin decision.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added
