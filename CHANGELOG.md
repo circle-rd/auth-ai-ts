@@ -14,6 +14,12 @@ Sections, when present, appear in this order: `Added`, `Changed`, `Removed`,
 
 <!-- New entries go here until the release commit moves them under a version. -->
 
+## [0.8.1] - 2026-12-07
+
+### Fixed
+
+- `requestDeviceCode` clamps the provider's `expires_in` to 24 h and its poll `interval` to 1–3600 s (the `slow_down` backoff is capped at the same ceiling), so a broken or hostile device authorization response can no longer drive a hot poll loop or an unbounded wait.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added
@@ -321,7 +327,8 @@ First release.
 - `__Host-` cookies, same-origin redirect targets, refused cross-site logout, URLs built
   on the registered origin, Fastify >= 5.12.6 required.
 
-[Unreleased]: https://github.com/circle-rd/auth-ai-ts/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/circle-rd/auth-ai-ts/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/circle-rd/auth-ai-ts/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/circle-rd/auth-ai-ts/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/circle-rd/auth-ai-ts/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/circle-rd/auth-ai-ts/compare/v0.5.0...v0.6.0

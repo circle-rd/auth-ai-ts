@@ -10,6 +10,7 @@ import {
   createTestAuth,
   jsonResponse,
 } from "./test-support/mock-idp.js";
+import { DeviceAuthorization } from "./device.js";
 
 const RESOURCE = "https://relay.test";
 
@@ -58,6 +59,49 @@ describe("device authorization grant", () => {
     const tokenCalls = idp.requestsTo("/token");
     expect(tokenCalls[0]?.form.get("resource")).toBe(RESOURCE);
     expect(tokenCalls[0]?.form.get("device_code")).toBe("device-secret-123");
+  });
+
+  it("clamps a missing or hostile interval and expiry instead of trusting the server", () => {
+    const clamped = new DeviceAuthorization({
+      userCode: "ABCD-EFGH",
+      verificationUri: "https://idp.test/device",
+      expiresIn: 999_999_999,
+      interval: 0,
+    });
+    expect(clamped.interval).toBe(1);
+    expect(clamped.expiresIn).toBe(86_400);
+    const fractional = new DeviceAuthorization({
+      userCode: "ABCD-EFGH",
+      verificationUri: "https://idp.test/device",
+      expiresIn: 600.9,
+      interval: 2.9,
+    });
+    expect(fractional.interval).toBe(2);
+    expect(fractional.expiresIn).toBe(600);
+    const hostile = new DeviceAuthorization({
+      userCode: "ABCD-EFGH",
+      verificationUri: "https://idp.test/device",
+      expiresIn: Number.POSITIVE_INFINITY,
+      interval: Number.NaN,
+    });
+    expect(hostile.interval).toBe(1);
+    expect(hostile.expiresIn).toBe(86_400);
+  });
+
+  it("clamps the provider's expires_in through the public request path", async () => {
+    const idp = await createMockIdp();
+    idp.deviceHandler = () =>
+      jsonResponse({
+        device_code: "device-secret-123",
+        user_code: "ABCD-EFGH",
+        verification_uri: "https://idp.test/device",
+        expires_in: 999_999_999,
+        interval: 5,
+      });
+    const auth = deviceAuth(idp);
+    const authorization = await auth.requestDeviceCode(["gpu:execute"]);
+    expect(authorization.expiresIn).toBe(86_400);
+    expect(authorization.interval).toBe(5);
   });
 
   it("keeps the device code out of the object, its JSON, its inspection and errors", async () => {
