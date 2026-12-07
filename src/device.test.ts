@@ -78,6 +78,30 @@ describe("device authorization grant", () => {
     });
     expect(fractional.interval).toBe(2);
     expect(fractional.expiresIn).toBe(600);
+    const hostile = new DeviceAuthorization({
+      userCode: "ABCD-EFGH",
+      verificationUri: "https://idp.test/device",
+      expiresIn: Number.POSITIVE_INFINITY,
+      interval: Number.NaN,
+    });
+    expect(hostile.interval).toBe(1);
+    expect(hostile.expiresIn).toBe(86_400);
+  });
+
+  it("clamps the provider's expires_in through the public request path", async () => {
+    const idp = await createMockIdp();
+    idp.deviceHandler = () =>
+      jsonResponse({
+        device_code: "device-secret-123",
+        user_code: "ABCD-EFGH",
+        verification_uri: "https://idp.test/device",
+        expires_in: 999_999_999,
+        interval: 5,
+      });
+    const auth = deviceAuth(idp);
+    const authorization = await auth.requestDeviceCode(["gpu:execute"]);
+    expect(authorization.expiresIn).toBe(86_400);
+    expect(authorization.interval).toBe(5);
   });
 
   it("keeps the device code out of the object, its JSON, its inspection and errors", async () => {

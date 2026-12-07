@@ -7,9 +7,12 @@ import type { TokenSet } from "./types.js";
 
 const DEFAULT_INTERVAL_SECONDS = 5;
 const MAX_EXPIRES_IN_SECONDS = 86_400;
+const MAX_INTERVAL_SECONDS = 3_600;
 
 function clampInt(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) return min;
+  if (Number.isNaN(value)) return min;
+  if (value === Number.POSITIVE_INFINITY) return max;
+  if (value === Number.NEGATIVE_INFINITY) return min;
   return Math.min(max, Math.max(min, Math.floor(value)));
 }
 
@@ -55,7 +58,7 @@ export class DeviceAuthorization {
     // Python SDK (expires_in <= 24h).
     this.expiresIn = clampInt(input.expiresIn, 1, MAX_EXPIRES_IN_SECONDS);
     this.expiresAt = Math.floor(Date.now() / 1000) + this.expiresIn;
-    this.interval = Math.max(1, Math.floor(input.interval));
+    this.interval = clampInt(input.interval, 1, MAX_INTERVAL_SECONDS);
   }
 }
 
