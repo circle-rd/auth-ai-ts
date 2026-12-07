@@ -1,4 +1,9 @@
 export { AuthClient, createAuthClient } from "./client.js";
+export { DeviceAuthorization } from "./device.js";
+export type {
+  DeviceAuthorizationOptions,
+  PollDeviceOptions,
+} from "./device.js";
 export type { AuthClientOptions } from "./client.js";
 export { DEFAULT_SCOPES } from "./config.js";
 export type { AuthClientConfig, ResolvedAuthClientConfig } from "./config.js";

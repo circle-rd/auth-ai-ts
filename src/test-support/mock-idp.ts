@@ -26,6 +26,7 @@ export interface MockIdp {
   readonly requests: RecordedRequest[];
   readonly metadata: Record<string, unknown>;
   tokenHandler: RequestHandler;
+  deviceHandler: RequestHandler;
   userinfoHandler: RequestHandler;
   /** Serves the REST API below `/api/`. */
   apiHandler: RequestHandler;
@@ -67,12 +68,17 @@ export async function createMockIdp(): Promise<MockIdp> {
     jwks_uri: `${ISSUER}/jwks`,
     introspection_endpoint: `${ISSUER}/introspect`,
     revocation_endpoint: `${ISSUER}/revoke`,
+    device_authorization_endpoint: `${ISSUER}/device`,
     end_session_endpoint: `${ISSUER}/end-session`,
     response_types_supported: ["code"],
     subject_types_supported: ["public"],
     id_token_signing_alg_values_supported: ["ES256"],
     code_challenge_methods_supported: ["S256"],
-    grant_types_supported: ["authorization_code", "refresh_token"],
+    grant_types_supported: [
+      "authorization_code",
+      "refresh_token",
+      "urn:ietf:params:oauth:grant-type:device_code",
+    ],
     token_endpoint_auth_methods_supported: [
       "client_secret_basic",
       "client_secret_post",
@@ -86,6 +92,15 @@ export async function createMockIdp(): Promise<MockIdp> {
     requests,
     metadata,
     tokenHandler: () => jsonResponse({ error: "server_error" }, 500),
+    deviceHandler: () =>
+      jsonResponse({
+        device_code: "device-secret-123",
+        user_code: "ABCD-EFGH",
+        verification_uri: `${ISSUER}/device`,
+        verification_uri_complete: `${ISSUER}/device?user_code=ABCD-EFGH`,
+        expires_in: 600,
+        interval: 1,
+      }),
     userinfoHandler: () => jsonResponse({ sub: "user-1" }),
     apiHandler: () =>
       jsonResponse({ error: { code: "APP_002", message: "unhandled" } }, 404),
@@ -159,6 +174,8 @@ export async function createMockIdp(): Promise<MockIdp> {
           return jsonResponse({ keys: [jwk] });
         case "/token":
           return idp.tokenHandler(request);
+        case "/device":
+          return idp.deviceHandler(request);
         case "/userinfo":
           return idp.userinfoHandler(request);
         case "/revoke":

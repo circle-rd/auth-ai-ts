@@ -8,7 +8,29 @@ import { AuthAiError, ERR } from "./errors.js";
 import type { AuthAiErrorDetails } from "./errors.js";
 
 export type OAuthContext =
-  "discovery" | "authorization-response" | "token-request" | "userinfo";
+  | "discovery"
+  | "authorization-response"
+  | "token-request"
+  | "userinfo"
+  | "device-authorization";
+
+function oauthErrorOf(value: unknown): {
+  error: string;
+  status: number | undefined;
+  description: string | undefined;
+} | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.error !== "string") return null;
+  return {
+    error: record.error,
+    status: typeof record.status === "number" ? record.status : undefined,
+    description:
+      typeof record.error_description === "string"
+        ? record.error_description
+        : undefined,
+  };
+}
 
 // openid-client codes for a UserInfo answer that arrived but cannot be read.
 const MALFORMED_RESPONSE_CODES: ReadonlySet<string> = new Set([
@@ -30,6 +52,23 @@ export function toAuthAiError(
 
   if (context === "discovery") {
     return ERR.OIDC_001(undefined, { cause: err });
+  }
+
+  if (context === "device-authorization") {
+    const oauth = oauthErrorOf(err);
+    if (oauth !== null) {
+      return ERR.OIDC_005(`Device authorization rejected: ${oauth.error}`, {
+        details: {
+          oauthError: oauth.error,
+          ...(oauth.status === undefined ? {} : { status: oauth.status }),
+          ...(oauth.description === undefined
+            ? {}
+            : { description: oauth.description }),
+        },
+        cause: err,
+      });
+    }
+    return ERR.OIDC_005(undefined, { cause: err });
   }
 
   if (context === "userinfo") {
