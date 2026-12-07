@@ -49,7 +49,7 @@ describe("device authorization grant", () => {
     expect(tokens).toMatchObject({
       accessToken: "access-1",
       refreshToken: "refresh-1",
-      tokenType: "bearer",
+      tokenType: "Bearer",
       scope: "gpu:execute",
     });
     const [deviceCall] = idp.requestsTo("/device");

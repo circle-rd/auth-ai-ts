@@ -55,6 +55,8 @@ interface PendingAuthorization {
   readonly resource: string | null;
   readonly clientId: string;
   polling: boolean;
+  /// Kept across retries so a `slow_down` increase persists (RFC 8628).
+  interval: number;
 }
 
 const pending = new WeakMap<DeviceAuthorization, PendingAuthorization>();
@@ -95,6 +97,7 @@ export async function requestDeviceCode(
     resource: options.resource ?? null,
     clientId,
     polling: false,
+    interval: authorization.interval,
   });
   return authorization;
 }
@@ -131,7 +134,6 @@ export async function pollDeviceToken(
   // into a body-less ClientError, while this API must expose the OAuth error
   // and enforce a single in-flight poll per authorization.
   const fetchImpl = configuration[customFetch] ?? fetch;
-  let interval = authorization.interval;
   const deadline = authorization.expiresAt * 1000;
   try {
     while (true) {
@@ -140,7 +142,7 @@ export async function pollDeviceToken(
         pending.delete(authorization);
         throw ERR.OIDC_005("Device authorization expired");
       }
-      await sleep(Math.min(interval * 1000, remaining), options.signal);
+      await sleep(Math.min(stored.interval * 1000, remaining), options.signal);
 
       const form = new URLSearchParams({
         grant_type: "urn:ietf:params:oauth:grant-type:device_code",
@@ -168,7 +170,7 @@ export async function pollDeviceToken(
       const oauth = oauthErrorOf(body);
       if (oauth?.error === "authorization_pending") continue;
       if (oauth?.error === "slow_down") {
-        interval += 5;
+        stored.interval += 5;
         continue;
       }
       pending.delete(authorization);
