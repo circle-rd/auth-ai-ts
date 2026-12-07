@@ -14,6 +14,10 @@ Sections, when present, appear in this order: `Added`, `Changed`, `Removed`,
 
 <!-- New entries go here until the release commit moves them under a version. -->
 
+### Fixed
+
+- `requestDeviceCode` clamps the provider's `expires_in` (to 24 h) and poll `interval` (to at least 1 s), so a broken or hostile device authorization response can no longer drive a hot poll loop or an unbounded wait.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added

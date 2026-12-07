@@ -6,6 +6,12 @@ import { tokenSetFromBody } from "./token-set.js";
 import type { TokenSet } from "./types.js";
 
 const DEFAULT_INTERVAL_SECONDS = 5;
+const MAX_EXPIRES_IN_SECONDS = 86_400;
+
+function clampInt(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, Math.floor(value)));
+}
 
 /** Options of the device authorization request. */
 export interface DeviceAuthorizationOptions {
@@ -44,9 +50,12 @@ export class DeviceAuthorization {
     this.userCode = input.userCode;
     this.verificationUri = input.verificationUri;
     this.verificationUriComplete = input.verificationUriComplete;
-    this.expiresIn = input.expiresIn;
-    this.expiresAt = Math.floor(Date.now() / 1000) + input.expiresIn;
-    this.interval = input.interval;
+    // RFC 8628 leaves the bounds to the client: clamp so a hostile or broken
+    // provider cannot drive a hot poll loop or an unbounded wait. Mirrors the
+    // Python SDK (expires_in <= 24h).
+    this.expiresIn = clampInt(input.expiresIn, 1, MAX_EXPIRES_IN_SECONDS);
+    this.expiresAt = Math.floor(Date.now() / 1000) + this.expiresIn;
+    this.interval = Math.max(1, Math.floor(input.interval));
   }
 }
 
