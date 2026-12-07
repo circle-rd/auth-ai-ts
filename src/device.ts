@@ -2,6 +2,7 @@ import { customFetch, initiateDeviceAuthorization } from "openid-client";
 import type { Configuration, DeviceAuthorizationResponse } from "openid-client";
 import { AuthAiError, ERR } from "./errors.js";
 import { toAuthAiError } from "./oauth-errors.js";
+import { tokenSetFromBody } from "./token-set.js";
 import type { TokenSet } from "./types.js";
 
 const DEFAULT_INTERVAL_SECONDS = 5;
@@ -126,6 +127,9 @@ export async function pollDeviceToken(
     stored.polling = false;
     throw ERR.OIDC_004("The provider advertises no token_endpoint");
   }
+  // Poll locally: openid-client's device poll collapses non-pending refusals
+  // into a body-less ClientError, while this API must expose the OAuth error
+  // and enforce a single in-flight poll per authorization.
   const fetchImpl = configuration[customFetch] ?? fetch;
   let interval = authorization.interval;
   const deadline = authorization.expiresAt * 1000;
@@ -153,8 +157,13 @@ export async function pollDeviceToken(
       });
       const body = await readJson(response);
       if (response.ok) {
+        const tokens = tokenSetFromBody(body);
+        if (tokens === null) {
+          pending.delete(authorization);
+          throw ERR.OIDC_005("The token response has an unexpected shape");
+        }
         pending.delete(authorization);
-        return tokenSetOf(body);
+        return tokens;
       }
       const oauth = oauthErrorOf(body);
       if (oauth?.error === "authorization_pending") continue;
@@ -183,12 +192,12 @@ export async function pollDeviceToken(
     }
   } catch (err) {
     if (err instanceof AuthAiError) throw err;
-    pending.delete(authorization);
     if (err instanceof DOMException && err.name === "AbortError") {
       throw ERR.OIDC_005("Device authorization polling was cancelled", {
         cause: err,
       });
     }
+    // A transient network failure leaves the code pollable until the server expiry.
     throw ERR.OIDC_005("Device authorization polling failed", { cause: err });
   } finally {
     stored.polling = false;
@@ -238,28 +247,4 @@ function oauthErrorOf(body: Record<string, unknown>): {
             : undefined,
       }
     : null;
-}
-
-function tokenSetOf(body: Record<string, unknown>): TokenSet {
-  if (
-    typeof body.access_token !== "string" ||
-    typeof body.token_type !== "string" ||
-    !/^bearer$/i.test(body.token_type)
-  ) {
-    throw ERR.OIDC_005("The token response has an unexpected shape");
-  }
-  const expiresIn =
-    typeof body.expires_in === "number" && body.expires_in > 0
-      ? body.expires_in
-      : 300;
-  return {
-    accessToken: body.access_token,
-    tokenType: "bearer",
-    expiresAt: Math.floor(Date.now() / 1000) + expiresIn,
-    ...(typeof body.scope === "string" ? { scope: body.scope } : {}),
-    ...(typeof body.refresh_token === "string"
-      ? { refreshToken: body.refresh_token }
-      : {}),
-    ...(typeof body.id_token === "string" ? { idToken: body.id_token } : {}),
-  };
 }

@@ -223,3 +223,20 @@ describe("device authorization guard rails", () => {
     await first;
   });
 });
+
+describe("device token validation", () => {
+  it("rejects an empty access token and a zero lifetime", async () => {
+    for (const body of [
+      { access_token: "", token_type: "Bearer", expires_in: 300 },
+      { access_token: "a", token_type: "Bearer", expires_in: 0 },
+    ]) {
+      const idp = await createMockIdp();
+      idp.tokenHandler = () => jsonResponse(body);
+      const auth = deviceAuth(idp);
+      const authorization = await auth.requestDeviceCode(["gpu:execute"]);
+      await expect(auth.pollDeviceToken(authorization)).rejects.toMatchObject({
+        code: "OIDC_005",
+      });
+    }
+  });
+});
