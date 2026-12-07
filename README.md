@@ -228,6 +228,42 @@ const client = new OpenAI({
 
 A complete, deployable application lives in [`examples/minimal`](examples/minimal).
 
+## Device authorization (RFC 8628)
+
+A public client (a CLI or a local SDK) can sign in without a browser redirect:
+
+```ts
+import {
+  createAuthClient,
+  GrantManager,
+  MemoryGrantStore,
+} from "@circle-rd/auth-ai";
+
+const auth = createAuthClient({
+  issuer: "https://auth.example.com",
+  clientId: "raiversed-sdk", // public client: no clientSecret
+  redirectUri: "urn:ietf:wg:oauth:2.0:oob",
+});
+
+const authorization = await auth.requestDeviceCode(["gpu:execute"], {
+  resource: "https://relay.example.com",
+});
+console.log(
+  authorization.verificationUriComplete ?? authorization.verificationUri,
+);
+console.log(`Code: ${authorization.userCode}`);
+
+const tokens = await auth.pollDeviceToken(authorization);
+if (tokens.refreshToken) {
+  const grants = new GrantManager({ auth, store: new MemoryGrantStore() });
+  await grants.save("this-device", tokens.refreshToken);
+}
+```
+
+The device code is never returned, logged or put in an error. Polling follows the
+server interval, adds five seconds on `slow_down`, stops on denial or expiry, and
+can be cancelled with an `AbortSignal`.
+
 ## Entry points
 
 | Import                       | Runs in             | What it gives you                                                                  |

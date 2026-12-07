@@ -9,6 +9,13 @@ import type { IntrospectionResult } from "./introspection.js";
 import type { JWTPayload } from "jose";
 import type { VerifyJwtOptions } from "./jwt.js";
 import { toAuthAiError } from "./oauth-errors.js";
+import { pollDeviceToken, requestDeviceCode } from "./device.js";
+import type {
+  DeviceAuthorization,
+  DeviceAuthorizationOptions,
+  PollDeviceOptions,
+} from "./device.js";
+import { toTokenSet } from "./token-set.js";
 import { createProviderLoader } from "./provider.js";
 import type { Provider } from "./provider.js";
 import type {
@@ -29,20 +36,6 @@ export interface AuthClientOptions {
 }
 
 type TokenResponse = Awaited<ReturnType<typeof oidc.refreshTokenGrant>>;
-
-const TOKEN_EXPIRY_FALLBACK_SECONDS = 300;
-
-function toTokenSet(response: TokenResponse): TokenSet {
-  const expiresIn = response.expiresIn() ?? TOKEN_EXPIRY_FALLBACK_SECONDS;
-  return {
-    accessToken: response.access_token,
-    tokenType: response.token_type,
-    expiresAt: Math.floor(Date.now() / 1000) + expiresIn,
-    ...(response.scope ? { scope: response.scope } : {}),
-    ...(response.refresh_token ? { refreshToken: response.refresh_token } : {}),
-    ...(response.id_token ? { idToken: response.id_token } : {}),
-  };
-}
 
 /**
  * OIDC relying party for auth-service: authorization-code grant with PKCE,
@@ -135,6 +128,32 @@ export class AuthClient {
       claims,
       sessionId: claims.sid,
     };
+  }
+
+  /**
+   * Starts an RFC 8628 device authorization for a public client (the SDK). The
+   * device code stays inside a private registry: it never appears in the
+   * returned object, its JSON, its logs or any error.
+   */
+  async requestDeviceCode(
+    scopes: readonly string[],
+    options: DeviceAuthorizationOptions = {},
+  ): Promise<DeviceAuthorization> {
+    const { configuration } = await this.#loadProvider();
+    return requestDeviceCode(configuration, scopes, options);
+  }
+
+  /**
+   * Polls the token endpoint until the user approves, denies or the code
+   * expires. The wait follows the server interval (plus 5 s on `slow_down`)
+   * and can be cancelled through `signal`.
+   */
+  async pollDeviceToken(
+    authorization: DeviceAuthorization,
+    options: PollDeviceOptions = {},
+  ): Promise<TokenSet> {
+    const { configuration } = await this.#loadProvider();
+    return pollDeviceToken(configuration, authorization, options);
   }
 
   async verifyIdToken(idToken: string): Promise<IdTokenClaims> {

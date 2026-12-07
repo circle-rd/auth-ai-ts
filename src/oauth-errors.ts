@@ -8,7 +8,11 @@ import { AuthAiError, ERR } from "./errors.js";
 import type { AuthAiErrorDetails } from "./errors.js";
 
 export type OAuthContext =
-  "discovery" | "authorization-response" | "token-request" | "userinfo";
+  | "discovery"
+  | "authorization-response"
+  | "token-request"
+  | "userinfo"
+  | "device-authorization";
 
 // openid-client codes for a UserInfo answer that arrived but cannot be read.
 const MALFORMED_RESPONSE_CODES: ReadonlySet<string> = new Set([
@@ -30,6 +34,16 @@ export function toAuthAiError(
 
   if (context === "discovery") {
     return ERR.OIDC_001(undefined, { cause: err });
+  }
+
+  if (context === "device-authorization") {
+    if (err instanceof ResponseBodyError) {
+      return ERR.OIDC_005(`Device authorization rejected: ${err.error}`, {
+        details: { oauthError: err.error, status: err.status },
+        cause: err,
+      });
+    }
+    return ERR.OIDC_005(undefined, { cause: err });
   }
 
   if (context === "userinfo") {
