@@ -6,6 +6,15 @@ import { tokenSetFromBody } from "./token-set.js";
 import type { TokenSet } from "./types.js";
 
 const DEFAULT_INTERVAL_SECONDS = 5;
+const MAX_EXPIRES_IN_SECONDS = 86_400;
+const MAX_INTERVAL_SECONDS = 3_600;
+
+function clampInt(value: number, min: number, max: number): number {
+  if (Number.isNaN(value)) return min;
+  if (value === Number.POSITIVE_INFINITY) return max;
+  if (value === Number.NEGATIVE_INFINITY) return min;
+  return Math.min(max, Math.max(min, Math.floor(value)));
+}
 
 /** Options of the device authorization request. */
 export interface DeviceAuthorizationOptions {
@@ -44,9 +53,12 @@ export class DeviceAuthorization {
     this.userCode = input.userCode;
     this.verificationUri = input.verificationUri;
     this.verificationUriComplete = input.verificationUriComplete;
-    this.expiresIn = input.expiresIn;
-    this.expiresAt = Math.floor(Date.now() / 1000) + input.expiresIn;
-    this.interval = input.interval;
+    // RFC 8628 leaves the bounds to the client: clamp so a hostile or broken
+    // provider cannot drive a hot poll loop or an unbounded wait. Mirrors the
+    // Python SDK (expires_in <= 24h).
+    this.expiresIn = clampInt(input.expiresIn, 1, MAX_EXPIRES_IN_SECONDS);
+    this.expiresAt = Math.floor(Date.now() / 1000) + this.expiresIn;
+    this.interval = clampInt(input.interval, 1, MAX_INTERVAL_SECONDS);
   }
 }
 
@@ -170,7 +182,7 @@ export async function pollDeviceToken(
       const oauth = oauthErrorOf(body);
       if (oauth?.error === "authorization_pending") continue;
       if (oauth?.error === "slow_down") {
-        stored.interval += 5;
+        stored.interval = Math.min(stored.interval + 5, MAX_INTERVAL_SECONDS);
         continue;
       }
       pending.delete(authorization);
