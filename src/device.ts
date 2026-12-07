@@ -182,7 +182,7 @@ export async function pollDeviceToken(
       const oauth = oauthErrorOf(body);
       if (oauth?.error === "authorization_pending") continue;
       if (oauth?.error === "slow_down") {
-        stored.interval += 5;
+        stored.interval = Math.min(stored.interval + 5, MAX_INTERVAL_SECONDS);
         continue;
       }
       pending.delete(authorization);
