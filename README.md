@@ -261,8 +261,9 @@ if (tokens.refreshToken) {
 ```
 
 The device code is never returned, logged or put in an error. Polling follows the
-server interval, adds five seconds on `slow_down`, stops on denial or expiry, and
-can be cancelled with an `AbortSignal`.
+server interval (clamped to 1–3600 s), adds five seconds on `slow_down` (capped at
+3600 s), stops on denial or expiry, and can be cancelled with an `AbortSignal`. The
+provider's `expires_in` is clamped to 86400 s.
 
 ## Entry points
 
