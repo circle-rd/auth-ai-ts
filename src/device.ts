@@ -1,12 +1,7 @@
-import {
-  ResponseBodyError,
-  initiateDeviceAuthorization,
-  pollDeviceAuthorizationGrant,
-} from "openid-client";
+import { customFetch, initiateDeviceAuthorization } from "openid-client";
 import type { Configuration, DeviceAuthorizationResponse } from "openid-client";
-import { ERR } from "./errors.js";
+import { AuthAiError, ERR } from "./errors.js";
 import { toAuthAiError } from "./oauth-errors.js";
-import { toTokenSet } from "./token-set.js";
 import type { TokenSet } from "./types.js";
 
 const DEFAULT_INTERVAL_SECONDS = 5;
@@ -57,6 +52,8 @@ export class DeviceAuthorization {
 interface PendingAuthorization {
   readonly response: DeviceAuthorizationResponse;
   readonly resource: string | null;
+  readonly clientId: string;
+  polling: boolean;
 }
 
 const pending = new WeakMap<DeviceAuthorization, PendingAuthorization>();
@@ -64,6 +61,7 @@ const pending = new WeakMap<DeviceAuthorization, PendingAuthorization>();
 /** Starts RFC 8628 device authorization; fails OIDC_004 without the endpoint. */
 export async function requestDeviceCode(
   configuration: Configuration,
+  clientId: string,
   scopes: readonly string[],
   options: DeviceAuthorizationOptions = {},
 ): Promise<DeviceAuthorization> {
@@ -94,6 +92,8 @@ export async function requestDeviceCode(
   pending.set(authorization, {
     response,
     resource: options.resource ?? null,
+    clientId,
+    polling: false,
   });
   return authorization;
 }
@@ -105,6 +105,7 @@ export async function requestDeviceCode(
  */
 export async function pollDeviceToken(
   configuration: Configuration,
+  clientId: string,
   authorization: DeviceAuthorization,
   options: PollDeviceOptions = {},
 ): Promise<TokenSet> {
@@ -112,34 +113,153 @@ export async function pollDeviceToken(
   if (stored === undefined) {
     throw ERR.OIDC_005("Unknown or already consumed device authorization");
   }
-  const parameters = new URLSearchParams();
-  if (stored.resource !== null) parameters.set("resource", stored.resource);
-
+  if (stored.clientId !== clientId) {
+    throw ERR.OIDC_005("This device authorization belongs to another client");
+  }
+  if (stored.polling) {
+    throw ERR.OIDC_005("This device authorization is already being polled");
+  }
+  stored.polling = true;
+  const metadata = configuration.serverMetadata();
+  const endpoint = metadata.token_endpoint;
+  if (endpoint === undefined) {
+    stored.polling = false;
+    throw ERR.OIDC_004("The provider advertises no token_endpoint");
+  }
+  const fetchImpl = configuration[customFetch] ?? fetch;
+  let interval = authorization.interval;
+  const deadline = authorization.expiresAt * 1000;
   try {
-    const response = await pollDeviceAuthorizationGrant(
-      configuration,
-      stored.response,
-      parameters,
-      options.signal === undefined ? {} : { signal: options.signal },
-    );
-    pending.delete(authorization);
-    return toTokenSet(response);
-  } catch (err) {
-    if (
-      err instanceof ResponseBodyError &&
-      (err.error === "access_denied" || err.error === "expired_token")
-    ) {
-      pending.delete(authorization);
-      throw ERR.OIDC_005(`Device authorization ended: ${err.error}`, {
-        details: { oauthError: err.error, status: err.status },
-        cause: err,
+    while (true) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        pending.delete(authorization);
+        throw ERR.OIDC_005("Device authorization expired");
+      }
+      await sleep(Math.min(interval * 1000, remaining), options.signal);
+
+      const form = new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+        device_code: stored.response.device_code,
+        client_id: clientId,
       });
+      if (stored.resource !== null) form.set("resource", stored.resource);
+      const response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: form,
+        redirect: "manual",
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      });
+      const body = await readJson(response);
+      if (response.ok) {
+        pending.delete(authorization);
+        return tokenSetOf(body);
+      }
+      const oauth = oauthErrorOf(body);
+      if (oauth?.error === "authorization_pending") continue;
+      if (oauth?.error === "slow_down") {
+        interval += 5;
+        continue;
+      }
+      pending.delete(authorization);
+      throw ERR.OIDC_005(
+        oauth === null
+          ? `Device authorization answered HTTP ${response.status}`
+          : `Device authorization rejected: ${oauth.error}`,
+        {
+          details:
+            oauth === null
+              ? { status: response.status }
+              : {
+                  oauthError: oauth.error,
+                  status: response.status,
+                  ...(oauth.description === undefined
+                    ? {}
+                    : { description: oauth.description }),
+                },
+        },
+      );
     }
+  } catch (err) {
+    if (err instanceof AuthAiError) throw err;
+    pending.delete(authorization);
     if (err instanceof DOMException && err.name === "AbortError") {
       throw ERR.OIDC_005("Device authorization polling was cancelled", {
         cause: err,
       });
     }
-    throw toAuthAiError(err, "device-authorization");
+    throw ERR.OIDC_005("Device authorization polling failed", { cause: err });
+  } finally {
+    stored.polling = false;
   }
+}
+
+function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted === true) {
+      reject(new DOMException("aborted", "AbortError"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new DOMException("aborted", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function readJson(response: Response): Promise<Record<string, unknown>> {
+  try {
+    const value: unknown = await response.json();
+    if (typeof value === "object" && value !== null) {
+      return value as Record<string, unknown>;
+    }
+  } catch {
+    // A non-JSON answer is handled as a malformed token response below.
+  }
+  return {};
+}
+
+function oauthErrorOf(body: Record<string, unknown>): {
+  error: string;
+  description: string | undefined;
+} | null {
+  return typeof body.error === "string"
+    ? {
+        error: body.error,
+        description:
+          typeof body.error_description === "string"
+            ? body.error_description
+            : undefined,
+      }
+    : null;
+}
+
+function tokenSetOf(body: Record<string, unknown>): TokenSet {
+  if (
+    typeof body.access_token !== "string" ||
+    typeof body.token_type !== "string" ||
+    !/^bearer$/i.test(body.token_type)
+  ) {
+    throw ERR.OIDC_005("The token response has an unexpected shape");
+  }
+  const expiresIn =
+    typeof body.expires_in === "number" && body.expires_in > 0
+      ? body.expires_in
+      : 300;
+  return {
+    accessToken: body.access_token,
+    tokenType: "bearer",
+    expiresAt: Math.floor(Date.now() / 1000) + expiresIn,
+    ...(typeof body.scope === "string" ? { scope: body.scope } : {}),
+    ...(typeof body.refresh_token === "string"
+      ? { refreshToken: body.refresh_token }
+      : {}),
+    ...(typeof body.id_token === "string" ? { idToken: body.id_token } : {}),
+  };
 }

@@ -242,7 +242,7 @@ import {
 const auth = createAuthClient({
   issuer: "https://auth.example.com",
   clientId: "raiversed-sdk", // public client: no clientSecret
-  redirectUri: "urn:ietf:wg:oauth:2.0:oob",
+  redirectUri: "http://127.0.0.1:8765/callback",
 });
 
 const authorization = await auth.requestDeviceCode(["gpu:execute"], {

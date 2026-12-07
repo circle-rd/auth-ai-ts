@@ -139,8 +139,18 @@ export class AuthClient {
     scopes: readonly string[],
     options: DeviceAuthorizationOptions = {},
   ): Promise<DeviceAuthorization> {
+    if (this.config.clientSecret !== undefined) {
+      throw ERR.CFG_001(
+        "device authorization requires a public client: remove clientSecret",
+      );
+    }
     const { configuration } = await this.#loadProvider();
-    return requestDeviceCode(configuration, scopes, options);
+    return requestDeviceCode(
+      configuration,
+      this.config.clientId,
+      scopes,
+      options,
+    );
   }
 
   /**
@@ -152,8 +162,18 @@ export class AuthClient {
     authorization: DeviceAuthorization,
     options: PollDeviceOptions = {},
   ): Promise<TokenSet> {
+    if (this.config.clientSecret !== undefined) {
+      throw ERR.CFG_001(
+        "device authorization requires a public client: remove clientSecret",
+      );
+    }
     const { configuration } = await this.#loadProvider();
-    return pollDeviceToken(configuration, authorization, options);
+    return pollDeviceToken(
+      configuration,
+      this.config.clientId,
+      authorization,
+      options,
+    );
   }
 
   async verifyIdToken(idToken: string): Promise<IdTokenClaims> {

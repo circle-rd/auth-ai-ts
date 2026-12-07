@@ -4,7 +4,7 @@ import {
   DEVICE_GRANT_TYPE,
   deviceTokens,
   pending,
-} from "./device.test-support.js";
+} from "./test-support/device.js";
 import {
   createMockIdp,
   createTestAuth,
@@ -150,5 +150,76 @@ describe("device authorization grant", () => {
       expect(request.headers.get("authorization")).toBeNull();
       expect(request.body ?? "").not.toContain("test-secret");
     }
+  });
+});
+
+describe("device authorization guard rails", () => {
+  it("refuses a confidential client", async () => {
+    const idp = await createMockIdp();
+    const auth = createTestAuth(idp);
+    await expect(auth.requestDeviceCode(["gpu:execute"])).rejects.toMatchObject(
+      {
+        code: "CFG_001",
+      },
+    );
+  });
+
+  it("exposes a rejected device request and a failed poll as OIDC_005", async () => {
+    const idp = await createMockIdp();
+    idp.deviceHandler = () =>
+      jsonResponse(
+        { error: "invalid_scope", error_description: "no gpu" },
+        400,
+      );
+    const auth = deviceAuth(idp);
+    await expect(auth.requestDeviceCode(["gpu:execute"])).rejects.toMatchObject(
+      {
+        code: "OIDC_005",
+        details: {
+          oauthError: "invalid_scope",
+          description: "no gpu",
+          status: 400,
+        },
+      },
+    );
+
+    const idp2 = await createMockIdp();
+    idp2.tokenHandler = () =>
+      jsonResponse({ error: "server_error", error_description: "boom" }, 500);
+    const auth2 = deviceAuth(idp2);
+    const authorization = await auth2.requestDeviceCode(["gpu:execute"]);
+    const pollError = await auth2
+      .pollDeviceToken(authorization)
+      .catch((error: unknown) => error);
+    await expect(pollError).toMatchObject({
+      code: "OIDC_005",
+      details: { oauthError: "server_error", description: "boom", status: 500 },
+    });
+  });
+
+  it("refuses concurrent polls and another client's authorization", async () => {
+    const idp = await createMockIdp();
+    idp.tokenHandler = () => pending();
+    const auth = deviceAuth(idp);
+    const authorization = await auth.requestDeviceCode(["gpu:execute"]);
+
+    const controller = new AbortController();
+    const first = auth
+      .pollDeviceToken(authorization, { signal: controller.signal })
+      .catch((error: unknown) => error);
+    await expect(auth.pollDeviceToken(authorization)).rejects.toMatchObject({
+      code: "OIDC_005",
+    });
+
+    const other = createTestAuth(idp, {
+      clientId: "another-client",
+      clientSecret: undefined,
+    });
+    await expect(other.pollDeviceToken(authorization)).rejects.toMatchObject({
+      code: "OIDC_005",
+    });
+
+    controller.abort();
+    await first;
   });
 });
