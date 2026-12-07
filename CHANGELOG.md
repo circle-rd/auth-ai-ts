@@ -12,8 +12,17 @@ Sections, when present, appear in this order: `Added`, `Changed`, `Removed`,
 
 ## [Unreleased]
 
+<!-- New entries go here until the release commit moves them under a version. -->
+
+## [0.8.0] - 2026-12-07
+
 ### Added
 
+- `AuthClient.requestDeviceCode(scopes, { resource? })` and `AuthClient.pollDeviceToken(authorization, { signal? })`
+  implement the OAuth 2.0 Device Authorization Grant (RFC 8628) for public clients. The
+  device code stays in a private registry (never in JSON, logs or errors); polling follows
+  the server interval, adds 5 s on `slow_down` and stops on denial, expiry, abort or
+  `expires_in`. New error `OIDC_005`.
 - `OrganizationsClient.delete(organizationId)` deletes a team and every grant naming it.
   A platform administrator, a superadmin or the team owner may call it; companies remain an
   auth-service admin decision.
@@ -312,7 +321,8 @@ First release.
 - `__Host-` cookies, same-origin redirect targets, refused cross-site logout, URLs built
   on the registered origin, Fastify >= 5.12.6 required.
 
-[Unreleased]: https://github.com/circle-rd/auth-ai-ts/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/circle-rd/auth-ai-ts/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/circle-rd/auth-ai-ts/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/circle-rd/auth-ai-ts/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/circle-rd/auth-ai-ts/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/circle-rd/auth-ai-ts/compare/v0.4.0...v0.5.0
